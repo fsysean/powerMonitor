@@ -32,6 +32,7 @@ namespace PowerMonitor {
         TaskbarDock dock;
         bool inspectingDock;
         Point grab, press;
+        Point? detailOffset;
         string monitor;
         DateTime nextRead;
         List<Reading> rows = new List<Reading>();
@@ -166,6 +167,10 @@ namespace PowerMonitor {
                     bounds.Location = new Point(x,y);
                 }
             }
+            if (expanded && detailOffset.HasValue) {
+                Point offset = detailOffset.Value;
+                bounds.Location = Preferences.Position(area,size,offset.X,offset.Y);
+            }
             bool needsSurface = !Visible || Size != bounds.Size;
             if (Bounds != bounds) Bounds = bounds;
             if (needsSurface) Present();
@@ -185,6 +190,9 @@ namespace PowerMonitor {
             base.OnMouseDown(e);
             if (e.Button == MouseButtons.Left) {
                 grab = e.Location; press = Cursor.Position; dragging = true; moved = false; Capture = true;
+                var target = Target();
+                if (!expanded && prefs.floating && target != null && !inspectingDock)
+                    InspectDock(target.Bounds);
             }
         }
         protected override void OnMouseMove(MouseEventArgs e) {
@@ -192,16 +200,23 @@ namespace PowerMonitor {
             if (!dragging) { UpdateTip(e.X, e.Y); return; }
             if (!moved && Math.Abs(Cursor.Position.X-press.X) < SystemInformation.DragSize.Width / 2 &&
                           Math.Abs(Cursor.Position.Y-press.Y) < SystemInformation.DragSize.Height / 2) return;
-            moved = true;
-            prefs.floating = true;
             var target = Target();
             if (target == null) { Place(); return; }
             var area = target.WorkingArea;
             var cursor = Cursor.Position;
+            moved = true;
+            if (!expanded && !prefs.floating && dock != null && dock.Current &&
+                dock.Bar.Contains(press) && Rectangle.Inflate(dock.Bar, SystemInformation.DragSize.Width,
+                    SystemInformation.DragSize.Height).Contains(cursor)) return;
             var pos = Preferences.Position(area, Size, cursor.X - grab.X - area.Left,
                                                        cursor.Y - grab.Y - area.Top);
-            prefs.x = pos.X - area.Left;
-            prefs.y = pos.Y - area.Top;
+            var offset = new Point(pos.X - area.Left,pos.Y - area.Top);
+            if (expanded) detailOffset = offset;
+            else {
+                prefs.floating = true;
+                prefs.x = offset.X;
+                prefs.y = offset.Y;
+            }
             Location = pos;
         }
         protected override void OnMouseCaptureChanged(EventArgs e) {
@@ -212,8 +227,16 @@ namespace PowerMonitor {
             base.OnMouseUp(e);
             if (dragging && e.Button == MouseButtons.Left) {
                 dragging = false; Capture = false;
-                if (!moved) { expanded = !expanded; tip.SetToolTip(this, null); Place(); }
-                else prefs.Save(statePath);
+                if (!moved) {
+                    detailOffset = null;
+                    expanded = !expanded;
+                    tip.SetToolTip(this, null);
+                    Place();
+                } else if (!expanded) {
+                    if (dock != null && dock.Current && dock.Bar.Contains(Cursor.Position)) prefs.floating = false;
+                    prefs.Save(statePath);
+                    Place();
+                }
             }
         }
 
