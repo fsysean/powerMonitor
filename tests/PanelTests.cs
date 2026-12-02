@@ -16,6 +16,13 @@ class PanelTests {
             prefs.Apply(snap, r => alerts++);
         };
         try {
+            Check(!Peer.ValidHost("example --flag") && !Peer.ValidHost("-other") && Peer.ValidHost("lab-box.example"));
+            string direct = "pong from example (100.64.0.2) via 192.0.2.17:41641 in 4ms";
+            string relay = "pong from example (100.64.0.2) via DERP(test) in 30ms";
+            Check(Peer.Classify(relay + "\n" + direct, ip => ip.ToString() == "192.0.2.17") == PeerState.Local);
+            Check(Peer.Classify(direct, ip => false) == PeerState.Reachable);
+            Check(Peer.Classify(relay, ip => true) == PeerState.Reachable);
+            Check(Peer.Classify("timeout", ip => true) == PeerState.Unconfirmed);
             poll(20); Check(alerts == 0 && !sample.Low);
             poll(19); Check(alerts == 1 && sample.Low);
             poll(null); Check(alerts == 1 && sample.Text == "无法读取");

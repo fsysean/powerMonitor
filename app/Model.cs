@@ -8,6 +8,7 @@ using System.Web.Script.Serialization;
 
 namespace PowerMonitor {
     public class Reading {
+        public string kind { get; set; }
         public string id { get; set; }
         public string name { get; set; }
         public string source { get; set; }
@@ -32,6 +33,7 @@ namespace PowerMonitor {
 
     // Only identities and the low-battery latch survive an application restart.
     public class Device {
+        public string kind { get; set; }
         public string id { get; set; }
         public string name { get; set; }
         public string source { get; set; }
@@ -39,6 +41,7 @@ namespace PowerMonitor {
     }
 
     public class Preferences {
+        public string peerHost { get; set; }
         public bool hidden { get; set; }
         public int? x { get; set; }
         public int? y { get; set; }
@@ -56,13 +59,15 @@ namespace PowerMonitor {
                 }
                 d.name = r.name;
                 d.source = r.source;
+                if (!String.IsNullOrEmpty(r.kind)) d.kind = r.kind;
+                else r.kind = d.kind;
                 if (r.offline || r.level < 0 || r.level > 100) r.level = null;
                 if (!r.level.HasValue) continue;
                 if (r.Low && !d.warned) notify(r);
                 d.warned = r.Low;
             }
             return devices.Select(d => live.ContainsKey(d.id) ? live[d.id] :
-                new Reading { id = d.id, name = d.name, source = d.source,
+                new Reading { id = d.id, name = d.name, source = d.source, kind = d.kind,
                               offline = snap.absent.Contains(d.source) })
                 .OrderBy(r => r.offline ? 2 : r.level.HasValue ? 0 : 1)
                 .ThenBy(r => r.name, StringComparer.CurrentCultureIgnoreCase).ToList();

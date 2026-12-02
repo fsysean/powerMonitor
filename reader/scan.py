@@ -13,9 +13,9 @@ from providers.playstation import PlayStationProvider
 from providers.razer import RazerProvider
 
 
-def row(key, name, source, level=None, offline=False, coarse=False):
+def row(key, name, source, level=None, offline=False, coarse=False, kind=""):
     return dict(id=hashlib.sha256(key.encode()).hexdigest(), name=name, source=source,
-                level=level, offline=offline, coarse=coarse)
+                level=level, offline=offline, coarse=coarse, kind=kind)
 
 
 def bluetooth_rows(snap):
@@ -24,7 +24,7 @@ def bluetooth_rows(snap):
     links = defaultdict(list)
     for endpoint in snap["aep"]:
         links[endpoint["addr"]].append(endpoint["conn"] if not endpoint["err"] else None)
-    levels = {s.key: s.level for s in bt.group_devices(snap, [])}
+    readings = {s.key: s for s in bt.group_devices(snap, [])}
     rows = {}
     for device in snap["devs"]:
         if not bt._is_root(device["id"]):
@@ -33,8 +33,10 @@ def bluetooth_rows(snap):
         key = "bt:" + mac
         states = links[mac]
         offline = bool(states) and all(s is False for s in states)
-        level = levels.get(key) if True in states else None
-        rows[key] = row(key, device["name"] or "Bluetooth", "bt", level, offline)
+        reading = readings.get(key)
+        level = reading.level if reading and True in states else None
+        rows[key] = row(key, device["name"] or "Bluetooth", "bt", level, offline,
+                        kind=reading.kind if reading else "")
     return rows
 
 
@@ -79,10 +81,12 @@ def scan():
                         key = "bt:" + s.key.rsplit(":", 1)[-1].upper()
                         if key in rows:
                             current = rows[key]
+                            current["kind"] = "gamepad"
                             if current["level"] is None and not current["offline"]:
                                 current["level"] = level
                             continue
-                    rows[s.key] = row(s.key, s.name, source, level, coarse=is_coarse_reading(s))
+                    kind = s.kind or {"razer": "mouse", "ps": "gamepad"}.get(source, "")
+                    rows[s.key] = row(s.key, s.name, source, level, coarse=is_coarse_reading(s), kind=kind)
     finally:
         guard.close()
     return dict(rows=list(rows.values()), absent=absent)
