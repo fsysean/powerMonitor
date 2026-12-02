@@ -28,6 +28,7 @@ class BatteryTests(unittest.TestCase):
             with self.subTest(conn=conn, value=value):
                 reading, = bluetooth_rows(snapshot(conn, value)).values()
                 self.assertEqual((reading["level"], reading["offline"]), (expected, offline))
+                self.assertEqual(reading["connected"], True in conn)
 
     def test_hid_saved_levels_are_never_live(self):
         for kwargs in ({"online": False}, {"polling_stale": True}, {"polling_paused": True},

@@ -11,6 +11,9 @@ namespace PowerMonitor {
     internal enum PeerState { Checking, Local, Reachable, Unconfirmed, MissingClient }
 
     internal static class Peer {
+        internal static bool Due(DateTime lastCheck, DateTime now) {
+            return lastCheck == DateTime.MinValue || now - lastCheck >= TimeSpan.FromHours(1);
+        }
         internal static bool ValidHost(string host) {
             return !String.IsNullOrEmpty(host) && host.Length <= 253 &&
                 Regex.IsMatch(host, @"\A[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?\z") &&
@@ -72,7 +75,7 @@ namespace PowerMonitor {
 
         internal static string Description(PeerState state) {
             switch (state) {
-                case PeerState.Local: return "当前局域网在线";
+                case PeerState.Local: return "局域网在线";
                 case PeerState.Reachable: return "设备在线，局域网待确认";
                 case PeerState.Checking: return "正在检测";
                 case PeerState.MissingClient: return "缺少 Tailscale 客户端";

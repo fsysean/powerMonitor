@@ -28,14 +28,15 @@ namespace PowerMonitor {
         volatile bool closing;
         bool scanning, dragging, moved, expanded, checkingPeer, checkedCorner;
         PeerState peerState = PeerState.Checking;
-        DateTime nextPeer;
+        DateTime lastPeer, nextDock;
+        TaskbarDock dock;
+        bool inspectingDock;
         Point grab, press;
         string monitor;
         DateTime nextRead;
         List<Reading> rows = new List<Reading>();
-        List<Reading> rings = new List<Reading>();
         readonly HashSet<string> alternate = new HashSet<string>();
-        const int Cell = 39;
+        const int Cell = 52;
         bool HasPeer { get { return Peer.ValidHost(prefs.peerHost); } }
         string emptyText = "正在读取…";
 
@@ -56,6 +57,13 @@ namespace PowerMonitor {
             toggle.Click += delegate { prefs.hidden = !prefs.hidden; prefs.Save(path); Place(); };
             var menu = new ContextMenuStrip();
             menu.Items.Add(toggle);
+            var dockItem = new ToolStripMenuItem("停靠副屏任务栏") { Checked = !prefs.floating };
+            dockItem.Click += delegate {
+                prefs.floating = !prefs.floating;
+                prefs.Save(path); expanded = false; Place(); Invalidate();
+            };
+            menu.Opening += delegate { dockItem.Checked = !prefs.floating; };
+            menu.Items.Add(dockItem);
             menu.Items.Add("监测的电脑…", null, delegate { ConfigurePeer(); });
             menu.Items.Add("退出", null, delegate { Close(); });
             menu.Opening += delegate { toggle.Text = prefs.hidden ? "显示面板" : "隐藏面板"; };
@@ -69,7 +77,7 @@ namespace PowerMonitor {
             timer.Tick += delegate {
                 Place();
                 if (!scanning && DateTime.UtcNow >= nextRead) RefreshDevices();
-                if (HasPeer && !checkingPeer && DateTime.UtcNow >= nextPeer) RefreshPeer();
+                if (HasPeer && !checkingPeer && Peer.Due(lastPeer,DateTime.UtcNow)) RefreshPeer();
             };
             timer.Start();
             Place();
@@ -110,6 +118,18 @@ namespace PowerMonitor {
             return secondary.Find(s => s.DeviceName == monitor);
         }
 
+        async void InspectDock(Rectangle screen) {
+            inspectingDock = true;
+            TaskbarDock result;
+            try { result = await Task.Run(() => TaskbarDock.Inspect(screen)); }
+            catch (Exception) { result = null; } // Explorer can rebuild its tree during an inspection.
+            inspectingDock = false;
+            if (closing) return;
+            dock = result;
+            nextDock = DateTime.UtcNow.AddSeconds(3);
+            Place();
+        }
+
         void Place() {
             if (closing) return;
             var display = Target();
@@ -130,14 +150,27 @@ namespace PowerMonitor {
                     prefs.Save(statePath);
                 }
             }
-            int cells = Math.Max(rings.Count, HasPeer ? 0 : 1);
-            var size = expanded ? new Size(272, 14 + 34 * (Math.Max(1, rows.Count) + (HasPeer ? 1 : 0))) :
-                new Size(16 + Cell * cells + (HasPeer ? 30 : 0), 46);
+            if (!prefs.floating && !inspectingDock && DateTime.UtcNow >= nextDock)
+                InspectDock(display.Bounds);
+            int cells = Math.Max(rows.Count, HasPeer ? 0 : 1);
+            bool barReady = !prefs.floating && dock != null && display.Bounds.Contains(dock.Bar) && dock.Current;
+            var compact = new Size(16 + Cell * cells + (HasPeer ? 30 : 0), barReady ? Math.Min(52,dock.Bar.Height) : 52);
+            Rectangle slot = barReady ? dock.Slot(compact) : Rectangle.Empty;
+            var size = expanded ? new Size(308, 14 + 38 * (Math.Max(1, rows.Count) + (HasPeer ? 1 : 0))) : compact;
             size = new Size(Math.Min(size.Width, area.Width), Math.Min(size.Height, area.Height));
             var pos = Preferences.Position(area, size, prefs.x, prefs.y);
             var bounds = new Rectangle(pos, size);
+            if (!slot.IsEmpty) {
+                if (!expanded) bounds = slot;
+                else {
+                    int x = Math.Max(area.Left, Math.Min(area.Right-size.Width, slot.Right-size.Width));
+                    int y = dock.Bar.Top >= area.Bottom ? area.Bottom-size.Height : area.Top;
+                    bounds.Location = new Point(x,y);
+                }
+            }
             if (Bounds != bounds) Bounds = bounds;
             if (!Visible) Show();
+            if (!expanded && !slot.IsEmpty) dock.AboveTaskbar(Handle,bounds);
         }
 
         protected override void OnMouseDown(MouseEventArgs e) {
@@ -152,6 +185,7 @@ namespace PowerMonitor {
             if (!moved && Math.Abs(Cursor.Position.X-press.X) < SystemInformation.DragSize.Width / 2 &&
                           Math.Abs(Cursor.Position.Y-press.Y) < SystemInformation.DragSize.Height / 2) return;
             moved = true;
+            prefs.floating = true;
             var target = Target();
             if (target == null) { Place(); return; }
             var area = target.WorkingArea;
@@ -179,19 +213,22 @@ namespace PowerMonitor {
             string value = null;
             if (!expanded) {
                 int index = x < 8 ? -1 : (x-8) / Cell;
-                if (index >= 0 && index < rings.Count) value = rings[index].name + "  " + rings[index].Text;
-                else if (HasPeer && x >= 8 + rings.Count * Cell) value = PeerText();
+                if (index >= 0 && index < rows.Count) value = rows[index].name + "  " + rows[index].Text;
+                else if (HasPeer && x >= 8 + rows.Count * Cell) value = PeerText();
                 else if (rows.Count == 0) value = emptyText;
                 else value = "单击查看所有设备";
-            } else if (HasPeer && y >= 7 + 34 * Math.Max(1, rows.Count)) value = PeerText();
-            else if (y >= 7 && (y-7)/34 < rows.Count) {
-                var row = rows[(y-7)/34];
+            } else if (HasPeer && y >= 7 + 38 * Math.Max(1, rows.Count)) value = PeerText();
+            else if (y >= 7 && (y-7)/38 < rows.Count) {
+                var row = rows[(y-7)/38];
                 value = row.name + "  " + row.Text;
             }
             if (tip.GetToolTip(this) != (value ?? "")) tip.SetToolTip(this, value);
         }
 
-        string PeerText() { return prefs.peerHost + " · " + Peer.Description(peerState); }
+        string PeerText() {
+            string stamp = lastPeer == DateTime.MinValue ? "" : " · " + lastPeer.ToLocalTime().ToString("HH:mm") + " 检测";
+            return prefs.peerHost + " · " + Peer.Description(peerState) + stamp;
+        }
 
         async void RefreshPeer() {
             string host = prefs.peerHost;
@@ -202,7 +239,7 @@ namespace PowerMonitor {
             checkingPeer = false;
             if (closing || host != prefs.peerHost) return;
             peerState = result;
-            nextPeer = DateTime.UtcNow.AddSeconds(20);
+            lastPeer = DateTime.UtcNow;
             UpdateDescription();
             Invalidate();
         }
@@ -227,8 +264,9 @@ namespace PowerMonitor {
                 while (dialog.ShowDialog() == DialogResult.OK) {
                     string name = field.Text.Trim();
                     if (name.Length == 0 || Peer.ValidHost(name)) {
-                        prefs.peerHost = name; prefs.Save(statePath);
-                        peerState = PeerState.Checking; nextPeer = DateTime.MinValue;
+                        if (String.Equals(name,prefs.peerHost,StringComparison.OrdinalIgnoreCase)) break;
+                        prefs.peerHost = name; prefs.Save(statePath); lastPeer = DateTime.MinValue;
+                        peerState = PeerState.Checking;
                         UpdateDescription(); Place(); Invalidate(); break;
                     }
                     MessageBox.Show("请输入设备名或完整 DNS 名称。");
@@ -255,13 +293,15 @@ namespace PowerMonitor {
             using (var shape = Gauges.RoundRect(new RectangleF(0.5f,0.5f,w-1,Height-1),14))
                 g.DrawPath(border,shape);
             if (!expanded) {
-                for (int i=0; i<rings.Count; i++) Gauges.Device(g,rings[i],12 + i*Cell,7,32,alternate.Contains(rings[i].id));
+                int diameter = Math.Min(44,Height-4);
+                for (int i=0; i<rows.Count; i++)
+                    Gauges.Device(g,rows[i],8 + i*Cell+(Cell-diameter)/2,(Height-diameter)/2,diameter,alternate.Contains(rows[i].id));
                 if (HasPeer) {
-                    int x = 8 + Cell*rings.Count;
-                    if (rings.Count > 0) using (var line = new Pen(Gauges.Track)) g.DrawLine(line,x,15,x,31);
-                    Gauges.Status(g,peerState,x+15,23);
-                } else if (rings.Count == 0) {
-                    using (var p = new Pen(muted,2)) g.DrawLine(p,20,23,34,23);
+                    int x = 8 + Cell*rows.Count;
+                    if (rows.Count > 0) using (var line = new Pen(Gauges.Track)) g.DrawLine(line,x,Height/2-8,x,Height/2+8);
+                    Gauges.Status(g,peerState,x+15,Height/2);
+                } else if (rows.Count == 0) {
+                    using (var p = new Pen(muted,2)) g.DrawLine(p,20,Height/2,34,Height/2);
                 }
                 return;
             }
@@ -270,14 +310,14 @@ namespace PowerMonitor {
             int y = 7;
             foreach (var r in rows) {
                 var color = r.Low ? Gauges.Red : r.level.HasValue ? ink : muted;
-                Gauges.Device(g,r,10,y+5,24,alternate.Contains(r.id));
-                TextRenderer.DrawText(g, r.name, rowFont, new Rectangle(40, y, w-127, 34), color, LabelStyle);
+                Gauges.Device(g,r,10,y+3,30,alternate.Contains(r.id));
+                TextRenderer.DrawText(g, r.name, rowFont, new Rectangle(45, y, w-132, 36), color, LabelStyle);
                 TextRenderer.DrawText(g, r.Text, rowFont, new Rectangle(w-85, y, 74, 34), color,
                                       LabelStyle | TextFormatFlags.Right);
-                y += 34;
+                y += 38;
             }
             if (HasPeer) {
-                y = 7 + Math.Max(rows.Count,1)*34;
+                y = 7 + Math.Max(rows.Count,1)*38;
                 Gauges.Status(g,peerState,22,y+17);
                 TextRenderer.DrawText(g,PeerText(),rowFont,new Rectangle(40,y,w-49,34),ink,LabelStyle);
             }
@@ -314,10 +354,11 @@ namespace PowerMonitor {
             if (closing) return;
             bool failed = snap == null || snap.rows == null || snap.absent == null;
             if (failed) snap = new Snapshot { rows = new Reading[0], absent = new string[0] };
-            emptyText = failed ? "无法读取" : "未发现无线设备";
+            emptyText = failed ? "无法读取" : "未检测到已连接的设备";
             rows = prefs.Apply(snap, r => tray.ShowBalloonTip(5000, "设备电量低", r.name + "  " + r.Text,
-                                                           ToolTipIcon.Warning));
-            rings = rows.Where(r => !r.offline).OrderBy(r => r.name, StringComparer.CurrentCultureIgnoreCase).ToList();
+                                                           ToolTipIcon.Warning))
+                        .Where(r => r.connected && !r.offline)
+                        .OrderBy(r => r.name, StringComparer.CurrentCultureIgnoreCase).ToList();
             alternate.Clear();
             foreach (var group in prefs.devices.GroupBy(d => d.kind)) {
                 int index = 0;

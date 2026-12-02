@@ -16,6 +16,18 @@ class PanelTests {
             prefs.Apply(snap, r => alerts++);
         };
         try {
+            var bar = new TaskbarDock { Bar = new Rectangle(-1600, 700, 1600, 60) };
+            var strip = new Size(202,52);
+            var now = new DateTime(2025, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+            Check(Peer.Due(DateTime.MinValue,now) && !Peer.Due(now,now.AddSeconds(20)));
+            Check(!Peer.Due(now,now.AddSeconds(3599)) && Peer.Due(now,now.AddHours(1)));
+            Check(bar.Slot(strip).IsEmpty);
+            bar.Buttons.Add(new Rectangle(-80,700,80,60));
+            bar.Buttons.Add(new Rectangle(-900,700,500,60));
+            var slot = bar.Slot(strip);
+            Check(bar.Bar.Contains(slot) && slot.Right == -88 && !bar.Buttons.Exists(b => b.IntersectsWith(slot)));
+            bar.Buttons.Add(bar.Bar);
+            Check(bar.Slot(strip).IsEmpty);
             Check(!Peer.ValidHost("example --flag") && !Peer.ValidHost("-other") && Peer.ValidHost("lab-box.example"));
             string direct = "pong from example (100.64.0.2) via 192.0.2.17:41641 in 4ms";
             string relay = "pong from example (100.64.0.2) via DERP(test) in 30ms";

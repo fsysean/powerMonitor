@@ -40,6 +40,16 @@ namespace PowerMonitor {
                 glyph.StartCap = glyph.EndCap = LineCap.Round;
                 switch (r.kind) {
                     case "mouse":
+                        if (r.source == "razer") {
+                            // Angular shell and a lightning bolt distinguish the gaming mouse at a glance.
+                            g.DrawPolygon(glyph,new[] {new Point(11,10),new Point(15,7),new Point(20,9),
+                                new Point(23,18),new Point(20,24),new Point(14,25),new Point(9,20)});
+                            using (var bolt = new SolidBrush(glyph.Color)) {
+                                g.FillPolygon(bolt,new[] {new Point(18,10),new Point(12,17),new Point(16,17),
+                                    new Point(14,23),new Point(21,14),new Point(17,14)});
+                            }
+                            break;
+                        }
                         using (var p = RoundRect(new RectangleF(11,8,10,16),5)) g.DrawPath(glyph,p);
                         g.DrawLine(glyph,16,10,16,14);
                         break;

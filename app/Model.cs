@@ -8,6 +8,7 @@ using System.Web.Script.Serialization;
 
 namespace PowerMonitor {
     public class Reading {
+        public bool connected { get; set; }
         public string kind { get; set; }
         public string id { get; set; }
         public string name { get; set; }
@@ -41,6 +42,7 @@ namespace PowerMonitor {
     }
 
     public class Preferences {
+        public bool floating { get; set; }
         public string peerHost { get; set; }
         public bool hidden { get; set; }
         public int? x { get; set; }

@@ -13,9 +13,9 @@ from providers.playstation import PlayStationProvider
 from providers.razer import RazerProvider
 
 
-def row(key, name, source, level=None, offline=False, coarse=False, kind=""):
+def row(key, name, source, level=None, offline=False, coarse=False, kind="", connected=False):
     return dict(id=hashlib.sha256(key.encode()).hexdigest(), name=name, source=source,
-                level=level, offline=offline, coarse=coarse, kind=kind)
+                level=level, offline=offline, coarse=coarse, kind=kind, connected=connected)
 
 
 def bluetooth_rows(snap):
@@ -36,7 +36,7 @@ def bluetooth_rows(snap):
         reading = readings.get(key)
         level = reading.level if reading and True in states else None
         rows[key] = row(key, device["name"] or "Bluetooth", "bt", level, offline,
-                        kind=reading.kind if reading else "")
+                        kind=reading.kind if reading else "", connected=True in states)
     return rows
 
 
@@ -82,11 +82,14 @@ def scan():
                         if key in rows:
                             current = rows[key]
                             current["kind"] = "gamepad"
+                            if level is not None and not current["offline"]:
+                                current["connected"] = True
                             if current["level"] is None and not current["offline"]:
                                 current["level"] = level
                             continue
                     kind = s.kind or {"razer": "mouse", "ps": "gamepad"}.get(source, "")
-                    rows[s.key] = row(s.key, s.name, source, level, coarse=is_coarse_reading(s), kind=kind)
+                    rows[s.key] = row(s.key, s.name, source, level, coarse=is_coarse_reading(s), kind=kind,
+                                      connected=s.online and not s.polling_stale and not s.polling_paused)
     finally:
         guard.close()
     return dict(rows=list(rows.values()), absent=absent)
