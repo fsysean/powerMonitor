@@ -20,7 +20,7 @@ namespace PowerMonitor {
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         readonly ToolStripMenuItem toggle;
         readonly Font rowFont = new Font("Microsoft YaHei UI", 9);
-        readonly ToolTip tip = new ToolTip { InitialDelay = 250, ReshowDelay = 100, AutoPopDelay = 8000 };
+        readonly ToolTip tip = new ToolTip { InitialDelay = 250, ReshowDelay = 100, AutoPopDelay = 8000, UseFading = false };
         readonly Color ink = Color.FromArgb(234, 238, 242);
         readonly Color muted = Color.FromArgb(160, 173, 186);
         readonly object readerLock = new object();
@@ -173,6 +173,14 @@ namespace PowerMonitor {
             if (!expanded && !slot.IsEmpty) dock.AboveTaskbar(Handle,bounds);
         }
 
+        protected override void OnMouseEnter(EventArgs e) {
+            base.OnMouseEnter(e);
+            Present();
+        }
+        protected override void OnMouseLeave(EventArgs e) {
+            base.OnMouseLeave(e);
+            Present();
+        }
         protected override void OnMouseDown(MouseEventArgs e) {
             base.OnMouseDown(e);
             if (e.Button == MouseButtons.Left) {
@@ -282,24 +290,21 @@ namespace PowerMonitor {
             using (var format = new StringFormat { Alignment = right ? StringAlignment.Far : StringAlignment.Near,
                 LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter,
                 FormatFlags = StringFormatFlags.NoWrap })
-            using (var shadow = new SolidBrush(Color.FromArgb(175, 12, 16, 22)))
             using (var inkBrush = new SolidBrush(color)) {
-                RectangleF rect = bounds;
-                foreach (Point offset in LabelOutline) {
-                    RectangleF edge = rect;
-                    edge.Offset(offset);
-                    g.DrawString(text,rowFont,shadow,edge,format);
-                }
-                g.DrawString(text,rowFont,inkBrush,rect,format);
+                g.DrawString(text,rowFont,inkBrush,bounds,format);
             }
         }
-        static readonly Point[] LabelOutline = { new Point(-1,0), new Point(1,0), new Point(0,-1), new Point(0,1) };
         void DrawPanel(Graphics g) {
             int w = ClientSize.Width;
             // Alpha zero passes clicks to the taskbar. Keep the interior hittable even between strokes.
             using (var hit = new SolidBrush(Color.FromArgb(1,0,0,0)))
                 g.FillRectangle(hit,2,2,w-4,Height-4);
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            if (expanded || ClientRectangle.Contains(PointToClient(Cursor.Position))) {
+                using (var background = new SolidBrush(Color.FromArgb(28,33,39)))
+                using (var shape = Gauges.RoundRect(new RectangleF(0,0,w,Height),12))
+                    g.FillPath(background,shape);
+            }
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             if (!expanded) {
                 int diameter = Math.Min(44,Height-4);
