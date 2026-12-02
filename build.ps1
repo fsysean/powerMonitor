@@ -19,7 +19,7 @@ $folder = "dist\PowerMonitor"
 New-Item -ItemType Directory -Force $folder | Out-Null
 & $Python -m PyInstaller --noconfirm --onedir --console --name DeviceReader --distpath $folder --workpath build --specpath build reader\scan.py
 if ($LASTEXITCODE -ne 0) { throw "Could not package reader" }
-& $compiler @flags /target:winexe /r:System.Windows.Forms.dll "/out:$folder\PowerMonitor.exe" app\Model.cs app\Peer.cs app\Gauges.cs app\TaskbarDock.cs app\Panel.cs
+& $compiler @flags /target:winexe /r:System.Windows.Forms.dll "/out:$folder\PowerMonitor.exe" app\Model.cs app\Peer.cs app\Gauges.cs app\TaskbarDock.cs app\LayeredSurface.cs app\Panel.cs
 if ($LASTEXITCODE -ne 0) { throw "Could not compile panel (close the running copy before rebuilding)" }
 Copy-Item LICENSE,README.md -Destination $folder
 $notices = Join-Path $folder "licenses"

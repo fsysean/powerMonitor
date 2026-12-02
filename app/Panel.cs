@@ -44,13 +44,11 @@ namespace PowerMonitor {
             statePath = path;
             prefs = Preferences.Load(path);
             Text = "PowerMonitor";
-            BackColor = Color.FromArgb(28, 33, 39);
             ForeColor = ink;
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
             TopMost = true;
-            DoubleBuffered = true;
             AutoScaleMode = AutoScaleMode.None;
             AccessibleName = Text;
             toggle = new ToolStripMenuItem();
@@ -60,7 +58,7 @@ namespace PowerMonitor {
             var dockItem = new ToolStripMenuItem("停靠副屏任务栏") { Checked = !prefs.floating };
             dockItem.Click += delegate {
                 prefs.floating = !prefs.floating;
-                prefs.Save(path); expanded = false; Place(); Invalidate();
+                prefs.Save(path); expanded = false; Place(); Present();
             };
             menu.Opening += delegate { dockItem.Checked = !prefs.floating; };
             menu.Items.Add(dockItem);
@@ -102,7 +100,7 @@ namespace PowerMonitor {
 
         protected override bool ShowWithoutActivation { get { return true; } }
         protected override CreateParams CreateParams {
-            get { var cp = base.CreateParams; cp.ExStyle |= 0x00000080 | 0x08000000; return cp; }
+            get { var cp = base.CreateParams; cp.ExStyle |= 0x00000080 | 0x08000000 | 0x00080000; return cp; }
         }
         void DisplayChanging(object sender, EventArgs e) { if (!closing) BeginInvoke((Action)Hide); }
         void DisplayChanged(object sender, EventArgs e) { if (!closing) BeginInvoke((Action)Place); }
@@ -168,7 +166,9 @@ namespace PowerMonitor {
                     bounds.Location = new Point(x,y);
                 }
             }
+            bool needsSurface = !Visible || Size != bounds.Size;
             if (Bounds != bounds) Bounds = bounds;
+            if (needsSurface) Present();
             if (!Visible) Show();
             if (!expanded && !slot.IsEmpty) dock.AboveTaskbar(Handle,bounds);
         }
@@ -204,7 +204,7 @@ namespace PowerMonitor {
             base.OnMouseUp(e);
             if (dragging && e.Button == MouseButtons.Left) {
                 dragging = false; Capture = false;
-                if (!moved) { expanded = !expanded; tip.SetToolTip(this, null); Place(); Invalidate(); }
+                if (!moved) { expanded = !expanded; tip.SetToolTip(this, null); Place(); }
                 else prefs.Save(statePath);
             }
         }
@@ -241,7 +241,7 @@ namespace PowerMonitor {
             peerState = result;
             lastPeer = DateTime.UtcNow;
             UpdateDescription();
-            Invalidate();
+            Present();
         }
 
         void UpdateDescription() {
@@ -267,31 +267,40 @@ namespace PowerMonitor {
                         if (String.Equals(name,prefs.peerHost,StringComparison.OrdinalIgnoreCase)) break;
                         prefs.peerHost = name; prefs.Save(statePath); lastPeer = DateTime.MinValue;
                         peerState = PeerState.Checking;
-                        UpdateDescription(); Place(); Invalidate(); break;
+                        UpdateDescription(); Place(); Present(); break;
                     }
                     MessageBox.Show("请输入设备名或完整 DNS 名称。");
                 }
             }
         }
 
-        protected override void OnSizeChanged(EventArgs e) {
-            base.OnSizeChanged(e);
-            if (Width < 4 || Height < 4) return;
-            using (var outline = Gauges.RoundRect(new RectangleF(0,0,Width,Height),14)) {
-                var old = Region; Region = new Region(outline); if (old != null) old.Dispose();
-            }
+        void Present() {
+            if (!closing && IsHandleCreated) LayeredSurface.Paint(Handle, ClientSize, DrawPanel);
         }
 
-        const TextFormatFlags LabelStyle = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter |
-                                         TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
-        protected override void OnPaint(PaintEventArgs e) {
-            base.OnPaint(e);
+        void Label(Graphics g, string text, Rectangle bounds, Color color, bool right = false) {
+            using (var format = new StringFormat { Alignment = right ? StringAlignment.Far : StringAlignment.Near,
+                LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter,
+                FormatFlags = StringFormatFlags.NoWrap })
+            using (var shadow = new SolidBrush(Color.FromArgb(175, 12, 16, 22)))
+            using (var inkBrush = new SolidBrush(color)) {
+                RectangleF rect = bounds;
+                foreach (Point offset in LabelOutline) {
+                    RectangleF edge = rect;
+                    edge.Offset(offset);
+                    g.DrawString(text,rowFont,shadow,edge,format);
+                }
+                g.DrawString(text,rowFont,inkBrush,rect,format);
+            }
+        }
+        static readonly Point[] LabelOutline = { new Point(-1,0), new Point(1,0), new Point(0,-1), new Point(0,1) };
+        void DrawPanel(Graphics g) {
             int w = ClientSize.Width;
-            var g = e.Graphics;
+            // Alpha zero passes clicks to the taskbar. Keep the interior hittable even between strokes.
+            using (var hit = new SolidBrush(Color.FromArgb(1,0,0,0)))
+                g.FillRectangle(hit,2,2,w-4,Height-4);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var border = new Pen(Gauges.Track))
-            using (var shape = Gauges.RoundRect(new RectangleF(0.5f,0.5f,w-1,Height-1),14))
-                g.DrawPath(border,shape);
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             if (!expanded) {
                 int diameter = Math.Min(44,Height-4);
                 for (int i=0; i<rows.Count; i++)
@@ -306,20 +315,19 @@ namespace PowerMonitor {
                 return;
             }
             if (rows.Count == 0)
-                TextRenderer.DrawText(g, emptyText, rowFont, new Rectangle(13, 7, w-26, 34), muted, LabelStyle);
+                Label(g, emptyText, new Rectangle(13, 7, w-26, 34), muted);
             int y = 7;
             foreach (var r in rows) {
                 var color = r.Low ? Gauges.Red : r.level.HasValue ? ink : muted;
                 Gauges.Device(g,r,10,y+3,30,alternate.Contains(r.id));
-                TextRenderer.DrawText(g, r.name, rowFont, new Rectangle(45, y, w-132, 36), color, LabelStyle);
-                TextRenderer.DrawText(g, r.Text, rowFont, new Rectangle(w-85, y, 74, 34), color,
-                                      LabelStyle | TextFormatFlags.Right);
+                Label(g, r.name, new Rectangle(45, y, w-132, 36), color);
+                Label(g, r.Text, new Rectangle(w-85, y, 74, 34), color, true);
                 y += 38;
             }
             if (HasPeer) {
                 y = 7 + Math.Max(rows.Count,1)*38;
                 Gauges.Status(g,peerState,22,y+17);
-                TextRenderer.DrawText(g,PeerText(),rowFont,new Rectangle(40,y,w-49,34),ink,LabelStyle);
+                Label(g,PeerText(),new Rectangle(40,y,w-49,34),ink);
             }
         }
 
@@ -367,7 +375,7 @@ namespace PowerMonitor {
             UpdateDescription();
             prefs.Save(statePath);
             Place();
-            Invalidate();
+            Present();
             scanning = false;
             nextRead = DateTime.UtcNow.AddSeconds(10);
         }
