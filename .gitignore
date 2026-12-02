@@ -1,0 +1,12 @@
+.private/
+.venv/
+dist/
+build/
+__pycache__/
+*.pyc
+*.log
+*.spec
+*.zip
+*.exe
+state.json*
+diagnostics*

@@ -1,0 +1,42 @@
+using System;
+using System.Drawing;
+using System.IO;
+using PowerMonitor;
+
+class PanelTests {
+    static void Check(bool condition) { if (!condition) throw new Exception("Assertion failed"); }
+    static int Main() {
+        var prefs = new Preferences();
+        int alerts = 0;
+        var sample = new Reading { id = "example", name = "Example Mouse", source = "sample" };
+        string temp = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString(), "state.json");
+        Action<int?> poll = level => {
+            sample.level = level;
+            var snap = new Snapshot { rows = new[] { sample }, absent = new string[0] };
+            prefs.Apply(snap, r => alerts++);
+        };
+        try {
+            poll(20); Check(alerts == 0 && !sample.Low);
+            poll(19); Check(alerts == 1 && sample.Low);
+            poll(null); Check(alerts == 1 && sample.Text == "无法读取");
+            prefs.Save(temp);
+            prefs = Preferences.Load(temp);
+            poll(0); Check(alerts == 1 && sample.Text == "0%");
+            poll(20); poll(18); Check(alerts == 2);
+            var missing = new Snapshot { rows = new Reading[0], absent = new string[0] };
+            Check(prefs.Apply(missing, r => alerts++)[0].Text == "无法读取");
+            missing.absent = new[] { "sample" };
+            Check(prefs.Apply(missing, r => alerts++)[0].Text == "离线");
+            Check(alerts == 2);
+            Rectangle area = new Rectangle(-1920, -120, 1920, 1040);
+            Size size = new Size(300, 200);
+            Check(Preferences.Position(area, size, null, null) == new Point(-312, 708));
+            Check(Preferences.Position(area, size, -200, 9000) == new Point(-1920, 720));
+            Console.WriteLine("Panel state, alerts, persistence and placement passed.");
+            return 0;
+        } finally {
+            if (File.Exists(temp)) File.Delete(temp);
+            if (Directory.Exists(Path.GetDirectoryName(temp))) Directory.Delete(Path.GetDirectoryName(temp));
+        }
+    }
+}
